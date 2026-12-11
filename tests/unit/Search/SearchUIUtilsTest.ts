@@ -2630,6 +2630,60 @@ describe('SearchUIUtils', () => {
             },
         );
 
+        test('Should hide `Approve` when the report is reassigned to its own submitter on a Control workspace that prevents self approval, even though the configured submit-to route points elsewhere', () => {
+            // Given a Control workspace that prevents self approval, whose configured submit-to route for the owner points at
+            // someone else, and whose pending report has been reassigned to the owner as the only required approver
+            const reroutedPolicyID = 'controlReroutedApprovalPolicy';
+            const reroutedReportID = '6520936998330989';
+            const localSearchResults = {
+                ...searchResults.data,
+                [`policy_${reroutedPolicyID}`]: {
+                    ...policy,
+                    id: reroutedPolicyID,
+                    type: CONST.POLICY.TYPE.CORPORATE,
+                    approvalMode: CONST.POLICY.APPROVAL_MODE.ADVANCED,
+                    preventSelfApproval: true,
+                    employeeList: {
+                        [adminEmail]: {
+                            email: adminEmail,
+                            role: CONST.POLICY.ROLE.ADMIN,
+                            submitsTo: 'forwardingApprover@example.com',
+                        },
+                    },
+                },
+                [`report_${reroutedReportID}`]: {
+                    ...report1,
+                    reportID: reroutedReportID,
+                    policyID: reroutedPolicyID,
+                    ownerAccountID: adminAccountID,
+                    managerID: adminAccountID,
+                    stateNum: CONST.REPORT.STATE_NUM.SUBMITTED,
+                    statusNum: CONST.REPORT.STATUS_NUM.SUBMITTED,
+                },
+                [`transactions_${transactionID}`]: {
+                    ...searchResults.data[`transactions_${transactionID}`],
+                    reportID: reroutedReportID,
+                },
+            };
+
+            // When the owner views the report's actions
+            const actions = SearchUIUtils.getActions(
+                localSearchResults,
+                {},
+                `report_${reroutedReportID}`,
+                CONST.SEARCH.SEARCH_KEYS.EXPENSES,
+                adminEmail,
+                adminAccountID,
+                {},
+                {},
+                undefined,
+            );
+
+            // Then Approve is not offered: the viewer owns the report and the workspace forbids self approval, regardless of
+            // where the configured submit-to route points
+            expect(actions).not.toContain(CONST.SEARCH.ACTION_TYPES.APPROVE);
+        });
+
         test('Should not return `Submit` action for a viewer who is not the owner on a Submit workspace that prevents self approval when the owner submits to themselves', () => {
             // Given a Submit workspace that prevents self approval, whose default approver is the submitter, so the submitter's
             // report routes back to the submitter

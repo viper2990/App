@@ -2543,7 +2543,12 @@ function getActions(
 
     // Resolving the submit-to route scans the workspace approval rules, so skip it when neither action can apply.
     const isSubmittedToOwner = canApprove || canSubmit ? isSubmittingToSelf(policy, report, ownerLogin, report.policyID ? approvalRulesByPolicyID?.[report.policyID] : undefined) : false;
-    const isAllowedToApproveExpenseReport = isApproverAllowedToApprove(policy, isSubmittedToOwner);
+    // The Approve gate must reflect the report's actual ownership, not the configured submit-to route: a pending report can be
+    // reassigned to its own submitter (e.g. when a workflow edit removes its current approver), and that submitter cannot approve
+    // their own report when self-approval is disabled. Checking `isSubmittedToOwner` alone would offer an Approve action that the
+    // backend rejects with `CantSelfApprove` in that case, unlike every other surface (report header, chat preview) which checks
+    // the report instance directly.
+    const isAllowedToApproveExpenseReport = isAllowedToApproveExpenseReportUtils(report, currentUserAccountID, policy);
 
     if (canApprove && isAllowedToApproveExpenseReport) {
         allActions.push(CONST.SEARCH.ACTION_TYPES.APPROVE);
