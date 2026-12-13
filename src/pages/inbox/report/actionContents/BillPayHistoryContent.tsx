@@ -3,6 +3,7 @@ import useLocalize from '@hooks/useLocalize';
 import useOnyx from '@hooks/useOnyx';
 import {usePersonalDetail} from '@hooks/usePersonalDetails';
 
+import {getBillPayHistoryMessage} from '@libs/BillPayReportActionUtils';
 import getNonEmptyStringOnyxID from '@libs/getNonEmptyStringOnyxID';
 import {temporaryGetDisplayNameOrDefault} from '@libs/PersonalDetailsUtils';
 
@@ -54,12 +55,7 @@ function BillPayHistoryContent({reportID, reportActionID}: BillPayHistoryContent
         participantNameSelector,
     );
 
-    if (isCreatedAction) {
-        const message = participants?.isInvoice ? translate('billPay.invoiceCreated', {sender: participant}) : translate('billPay.billCreated', {sender: participant});
-        return <ReportActionItemBasicMessage message={message} />;
-    }
-
-    const message = participants?.isInvoice ? translate('billPay.invoiceSubmitted', {receiver: participant}) : translate('billPay.billSubmitted', {receiver: participant});
+    const message = getBillPayHistoryMessage({translate, isInvoice: !!participants?.isInvoice, isCreatedAction: !!isCreatedAction, participant});
 
     return <ReportActionItemBasicMessage message={message} />;
 }

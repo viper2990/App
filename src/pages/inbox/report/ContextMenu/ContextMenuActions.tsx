@@ -11,6 +11,7 @@ import type useCurrentUserPersonalDetails from '@hooks/useCurrentUserPersonalDet
 import {changeMoneyRequestHoldStatus} from '@libs/actions/IOU/Hold';
 import addEncryptedAuthTokenToURL from '@libs/addEncryptedAuthTokenToURL';
 import {getAddAgentRuleMessage, getDeleteAgentRuleMessage, getUpdateAgentRuleMessage} from '@libs/AgentRuleChangeLogUtils';
+import {getBillPayHistoryMessage, isBillPayHistoryAction} from '@libs/BillPayReportActionUtils';
 import {isMobileSafari} from '@libs/Browser';
 import Clipboard from '@libs/Clipboard';
 import formatClipboardContent from '@libs/Clipboard/formatClipboardContent';
@@ -24,7 +25,7 @@ import {getForReportAction} from '@libs/ModifiedExpenseMessage';
 import createDynamicRoute from '@libs/Navigation/helpers/dynamicRoutesUtils/createDynamicRoute';
 import Navigation from '@libs/Navigation/Navigation';
 import Parser from '@libs/Parser';
-import {getLoginByAccountID, getParticipantsPersonalDetails, getPersonalDetailsByID, getPersonalDetailsListByIDs} from '@libs/PersonalDetailsUtils';
+import {getLoginByAccountID, getParticipantsPersonalDetails, getPersonalDetailsByID, getPersonalDetailsListByIDs, temporaryGetDisplayNameOrDefault} from '@libs/PersonalDetailsUtils';
 import {getPolicyReimburserAccountID} from '@libs/PolicyPaymentUtils';
 import {getCleanedTagName, isPolicyAdmin} from '@libs/PolicyUtils';
 import ReportActionComposeFocusManager from '@libs/ReportActionComposeFocusManager';
@@ -246,6 +247,7 @@ import CONST from '@src/CONST';
 import type {TranslationPaths} from '@src/languages/types';
 import ONYXKEYS from '@src/ONYXKEYS';
 import ROUTES, {DYNAMIC_ROUTES} from '@src/ROUTES';
+import {getBillPayHistoryParticipantSelector} from '@src/selectors/ReportAction';
 import type {
     BankAccountList,
     CardList,
@@ -382,6 +384,7 @@ type ContextMenuActionPayload = {
     originalReportID: string | undefined;
     currentUserAccountID: number;
     report: OnyxEntry<ReportType>;
+    isInvoiceLinkedToBill: boolean;
 
     /** The action in the parent report that `report` is a thread of */
     reportParentAction: OnyxEntry<ReportAction>;
@@ -1215,9 +1218,11 @@ const ContextMenuActions: ContextMenuAction[] = [
             closePopover,
             {
                 reportAction,
+                reportActions,
                 transaction,
                 selection,
                 report,
+                isInvoiceLinkedToBill,
                 reportParentAction,
                 card,
                 originalReport,
@@ -1261,6 +1266,25 @@ const ContextMenuActions: ContextMenuAction[] = [
                     // When the user has highlighted part of a message, always copy exactly what's selected,
                     // regardless of the report action type (including system messages like "marked as paid").
                     setClipboardMessageWithCleanedMentions(selection, reportIDToName, accountIDToName);
+                } else if (isBillPayHistoryAction(reportAction, originalReport ?? report, isInvoiceLinkedToBill)) {
+                    // Bill rows render a translated system message instead of the stored one, so copy what's on screen.
+                    const ownerReport = originalReport ?? report;
+                    const isInvoice = ownerReport?.type === CONST.REPORT.TYPE.INVOICE;
+                    const historyParticipant = getBillPayHistoryParticipantSelector(reportActions, reportAction.reportActionID);
+                    let accountID: number | undefined;
+                    if (historyParticipant.isCreatedAction) {
+                        accountID = isInvoice ? ownerReport?.ownerAccountID : ownerReport?.billSenderAccountID;
+                    } else {
+                        accountID = historyParticipant.receiverAccountID ?? (isInvoice ? ownerReport?.managerID : ownerReport?.ownerAccountID);
+                    }
+                    const login = historyParticipant.isCreatedAction ? historyParticipant.senderLogin : historyParticipant.receiverLogin;
+                    const participant = temporaryGetDisplayNameOrDefault({
+                        passedPersonalDetails: getPersonalDetailsByID(accountID, personalDetails),
+                        defaultValue: formatPhoneNumber(login ?? ''),
+                        translate,
+                        formatPhoneNumber,
+                    });
+                    setClipboardText(getBillPayHistoryMessage({translate, isInvoice, isCreatedAction: historyParticipant.isCreatedAction, participant}));
                 } else if (isReportPreviewAction) {
                     const iouReportID = getIOUReportIDFromReportActionPreview(reportAction);
                     const displayMessage = getReportPreviewMessageForCopy({

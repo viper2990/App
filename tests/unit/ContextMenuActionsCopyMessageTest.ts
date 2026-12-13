@@ -7,7 +7,7 @@ import type * as ContextMenuActionsModule from '@pages/inbox/report/ContextMenu/
 import CONST from '@src/CONST';
 import type {TranslationParameters, TranslationPaths} from '@src/languages/types';
 import ONYXKEYS from '@src/ONYXKEYS';
-import type {Report, ReportAction} from '@src/types/onyx';
+import type {PersonalDetails, PersonalDetailsList, Report, ReportAction} from '@src/types/onyx';
 
 import Onyx from 'react-native-onyx';
 
@@ -508,5 +508,97 @@ describe('ContextMenuActions copy message', () => {
 
         // Then the copied text matches the row: #admins only counts the categories, while the top of the thread also lists them in full
         expect(mockSetString).toHaveBeenCalledWith(expectedText);
+    });
+
+    describe('bill pay history rows', () => {
+        // Bill rows render a translated system message instead of the stored one, so copy must produce the same text.
+        const OWNER_ACCOUNT_ID = 100;
+        const SENDER_ACCOUNT_ID = 200;
+        const RECEIVER_ACCOUNT_ID = 400;
+
+        const translateBillPay = <TPath extends TranslationPaths>(path: TPath, ...parameters: TranslationParameters<TPath>): string => {
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- the generic signature types the parameters opaquely; the bill-pay keys read them as sender/receiver logins
+            const [params] = parameters as Array<{sender?: string; receiver?: string}>;
+            switch (String(path)) {
+                case 'billPay.billCreated':
+                    return `created this bill on behalf of ${params?.sender}`;
+                case 'billPay.billSubmitted':
+                    return `sent this bill to ${params?.receiver}`;
+                case 'billPay.invoiceCreated':
+                    return `created this invoice on behalf of ${params?.sender}`;
+                case 'billPay.invoiceSubmitted':
+                    return `sent this invoice to ${params?.receiver}`;
+                default:
+                    return String(path);
+            }
+        };
+
+        const createdAction = createMock<ReportAction>({
+            reportActionID: '1',
+            actionName: CONST.REPORT.ACTIONS.TYPE.CREATED,
+            message: [{html: 'raw created server string'}],
+        });
+        const submittedAction = createMock<ReportAction>({
+            reportActionID: '2',
+            actionName: CONST.REPORT.ACTIONS.TYPE.SUBMITTED,
+            submitterEmail: 'sender@test.com',
+            message: [{html: 'raw submitted server string'}],
+            // eslint-disable-next-line @typescript-eslint/no-deprecated -- the fixture needs the submission data that getOriginalMessage reads to build the message
+            originalMessage: {to: 'receiver@test.com', submittedTo: RECEIVER_ACCOUNT_ID},
+        });
+
+        const personalDetails: PersonalDetailsList = {
+            [OWNER_ACCOUNT_ID]: createMock<PersonalDetails>({accountID: OWNER_ACCOUNT_ID, displayName: 'Invoice Owner', login: 'owner@test.com'}),
+            [SENDER_ACCOUNT_ID]: createMock<PersonalDetails>({accountID: SENDER_ACCOUNT_ID, displayName: 'Bill Sender', login: 'sender@test.com'}),
+            [RECEIVER_ACCOUNT_ID]: createMock<PersonalDetails>({accountID: RECEIVER_ACCOUNT_ID, displayName: 'Bill Receiver', login: 'receiver@test.com'}),
+        };
+
+        const createBillPayPayload = (report: Report, reportAction: ReportAction, invoiceLinkedToBill: boolean): CopyMessagePayload => ({
+            ...createReportActionPayload(reportAction),
+            report,
+            originalReport: undefined,
+            reportActions: {[createdAction.reportActionID]: createdAction, [submittedAction.reportActionID]: submittedAction},
+            isInvoiceLinkedToBill: invoiceLinkedToBill,
+            personalDetails,
+            formatPhoneNumber,
+            translate: translateBillPay,
+        });
+
+        const billReport = createMock<Report>({reportID: 'billReport', type: CONST.REPORT.TYPE.BILL, ownerAccountID: 100, billSenderAccountID: 200});
+        const invoiceReport = createMock<Report>({reportID: 'invoiceReport', type: CONST.REPORT.TYPE.INVOICE, ownerAccountID: 100, managerID: 300});
+
+        it('copies the translated message for a created bill row', () => {
+            mockCanSetHtml.mockReturnValue(false);
+            copyMessageAction.onPress(false, createBillPayPayload(billReport, createdAction, false));
+            expect(mockSetString).toHaveBeenCalledWith('created this bill on behalf of Bill Sender');
+            expect(mockSetHtml).not.toHaveBeenCalled();
+        });
+
+        it('copies the translated message for a submitted bill row', () => {
+            mockCanSetHtml.mockReturnValue(false);
+            copyMessageAction.onPress(false, createBillPayPayload(billReport, submittedAction, false));
+            expect(mockSetString).toHaveBeenCalledWith('sent this bill to Bill Receiver');
+            expect(mockSetHtml).not.toHaveBeenCalled();
+        });
+
+        it('copies the translated message for a created invoice row linked to a bill', () => {
+            mockCanSetHtml.mockReturnValue(false);
+            copyMessageAction.onPress(false, createBillPayPayload(invoiceReport, createdAction, true));
+            expect(mockSetString).toHaveBeenCalledWith('created this invoice on behalf of Invoice Owner');
+            expect(mockSetHtml).not.toHaveBeenCalled();
+        });
+
+        it('copies the translated message for a submitted invoice row linked to a bill', () => {
+            mockCanSetHtml.mockReturnValue(false);
+            copyMessageAction.onPress(false, createBillPayPayload(invoiceReport, submittedAction, true));
+            expect(mockSetString).toHaveBeenCalledWith('sent this invoice to Bill Receiver');
+            expect(mockSetHtml).not.toHaveBeenCalled();
+        });
+
+        it('copies the stored message for an invoice row that is not linked to a bill', () => {
+            mockCanSetHtml.mockReturnValue(false);
+            copyMessageAction.onPress(false, createBillPayPayload(invoiceReport, createdAction, false));
+            expect(mockSetString).not.toHaveBeenCalledWith('created this invoice on behalf of Invoice Owner');
+        });
     });
 });
