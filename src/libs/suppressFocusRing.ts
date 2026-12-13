@@ -13,10 +13,24 @@ function suppressFocusRing(el: HTMLElement): () => void {
     };
 }
 
+/** Hides the focus ring on `el` until the returned cleanup runs. Unlike `suppressFocusRing`, blur does not clear it:
+ * the strip keeps initial focus while the sheet is open, and a stray blur must not expose the ring mid-session. */
+function suppressFocusRingPersistent(el: HTMLElement): () => void {
+    el.setAttribute(SUPPRESSED_FOCUS_RING_DATA_ATTRIBUTE, 'true');
+    let cleared = false;
+    return () => {
+        if (cleared) {
+            return;
+        }
+        cleared = true;
+        el.removeAttribute(SUPPRESSED_FOCUS_RING_DATA_ATTRIBUTE);
+    };
+}
+
 /** Lets tests and callers ask whether an element is currently hiding its focus ring. */
 function isFocusRingSuppressed(element: Element | null): boolean {
     return element instanceof Element && element.getAttribute(SUPPRESSED_FOCUS_RING_DATA_ATTRIBUTE) === 'true';
 }
 
 export default suppressFocusRing;
-export {isFocusRingSuppressed};
+export {isFocusRingSuppressed, suppressFocusRingPersistent};

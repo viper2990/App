@@ -17,6 +17,14 @@ import {View} from 'react-native';
 
 import waitForBatchedUpdates from '../utils/waitForBatchedUpdates';
 
+// jest/setup.ts mocks the internal native module by relative path; with symlinked/junctioned node_modules the
+// package specifier resolves to a different realpath, so the mock misses and the native TurboModule throws at
+// import time. Mock the package itself to keep the suite runnable in both layouts.
+jest.mock('@expensify/react-native-hybrid-app', () => ({
+    __esModule: true,
+    default: {isHybridApp: jest.fn(() => false)},
+}));
+
 describe('BaseModal', () => {
     afterEach(() => {
         jest.resetModules();
@@ -461,5 +469,103 @@ describe('BaseModal', () => {
 
         // Then onModalHide is not called, otherwise owners would release state they never acquired
         expect(onModalHide).not.toHaveBeenCalled();
+    });
+
+    function loadBottomDockedModalWithDomDismissStrip() {
+        // Given a narrow viewport, so BaseModal renders the invisible full-width dismiss strip and hands it initial focus
+        jest.doMock('react', () => React);
+        jest.doMock('@hooks/useResponsiveLayout', () => {
+            const {default: useResponsiveLayout} = jest.requireActual<{default: typeof UseResponsiveLayout}>('@hooks/useResponsiveLayout');
+            return {
+                __esModule: true,
+                default: function useSmallScreenResponsiveLayout() {
+                    return {...useResponsiveLayout(), isSmallScreenWidth: true};
+                },
+            };
+        });
+        jest.doMock('@components/Modal/ReanimatedModal', () => ({
+            __esModule: true,
+            default: ({children}: ReanimatedModalProps) => children,
+        }));
+        // The strip is an RN host component; stand in a real DOM node so the suppression mark is observable.
+        let stripEl: HTMLElement | null = null;
+        jest.doMock('@components/Pressable', () => {
+            const actual = jest.requireActual<Record<string, unknown>>('@components/Pressable');
+            return {
+                ...actual,
+                PressableWithoutFeedback: React.forwardRef((_props: unknown, ref: React.Ref<unknown>) => {
+                    React.useEffect(() => {
+                        const el = document.createElement('div');
+                        document.body.appendChild(el);
+                        stripEl = el;
+                        if (typeof ref === 'function') {
+                            ref(el);
+                        }
+                        return () => {
+                            document.body.removeChild(el);
+                            if (typeof ref === 'function') {
+                                ref(null);
+                            }
+                            stripEl = null;
+                        };
+                    }, [ref]);
+                    return null;
+                }),
+            };
+        });
+        const {default: BaseModal} = jest.requireActual<{default: typeof BaseModalComponent}>('@components/Modal/BaseModal');
+        return {BaseModal, getStrip: () => stripEl};
+    }
+
+    it('suppresses the focus ring on the bottom-docked dismiss strip when focus arrives without Tab, and clears it on unmount', () => {
+        const {BaseModal, getStrip} = loadBottomDockedModalWithDomDismissStrip();
+        const {isFocusRingSuppressed} = require<{isFocusRingSuppressed: (element: Element | null) => boolean}>('@libs/suppressFocusRing');
+
+        // When the bottom-docked sheet opens and its strip takes initial focus
+        const {unmount} = render(
+            <BaseModal
+                isVisible
+                type={CONST.MODAL.MODAL_TYPE.BOTTOM_DOCKED}
+                onClose={jest.fn()}
+            >
+                {null}
+            </BaseModal>,
+        );
+        const strip = getStrip();
+        expect(strip).not.toBeNull();
+
+        // Then the strip hides its focus ring, and a stray blur (tab switch, keyboard) must not restore it while the sheet is open
+        expect(isFocusRingSuppressed(strip)).toBe(true);
+        strip?.dispatchEvent(new FocusEvent('blur'));
+        expect(isFocusRingSuppressed(strip)).toBe(true);
+
+        // When the sheet closes
+        unmount();
+
+        // Then the mark is gone, so the next opener starts from a clean slate
+        expect(isFocusRingSuppressed(strip)).toBe(false);
+    });
+
+    it('keeps the focus ring on the bottom-docked dismiss strip for a user navigating with Tab', () => {
+        const {BaseModal, getStrip} = loadBottomDockedModalWithDomDismissStrip();
+        const {isFocusRingSuppressed} = require<{isFocusRingSuppressed: (element: Element | null) => boolean}>('@libs/suppressFocusRing');
+        const {markHadTabNavigation} = require<{markHadTabNavigation: () => void}>('@libs/hadTabNavigation');
+
+        // Given a keyboard user, who must keep seeing where focus is
+        markHadTabNavigation();
+
+        // When the bottom-docked sheet opens
+        render(
+            <BaseModal
+                isVisible
+                type={CONST.MODAL.MODAL_TYPE.BOTTOM_DOCKED}
+                onClose={jest.fn()}
+            >
+                {null}
+            </BaseModal>,
+        );
+
+        // Then the strip shows its ring like any other focused element
+        expect(isFocusRingSuppressed(getStrip())).toBe(false);
     });
 });

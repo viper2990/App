@@ -25,9 +25,11 @@ import useWindowDimensions from '@hooks/useWindowDimensions';
 
 import ComposerFocusManager from '@libs/ComposerFocusManager';
 import {canUseTouchScreen as canUseTouchScreenCheck} from '@libs/DeviceCapabilities';
+import getHadTabNavigation from '@libs/hadTabNavigation';
 import NarrowPaneContext from '@libs/Navigation/AppNavigator/Navigators/NarrowPaneContext';
 import Overlay from '@libs/Navigation/AppNavigator/Navigators/Overlay';
 import Navigation from '@libs/Navigation/Navigation';
+import {suppressFocusRingPersistent} from '@libs/suppressFocusRing';
 
 import variables from '@styles/variables';
 
@@ -126,7 +128,10 @@ function BaseModal({
 
     const shouldCallHideModalOnUnmount = useRef(false);
     const hideModalCallbackRef = useRef<(callHideCallback: boolean) => void>(undefined);
-    const bottomDockedDismissButtonRef = useRef<ComponentRef<typeof View>>(null);
+    const bottomDockedDismissButtonRef = useRef<HTMLDivElement | ComponentRef<typeof View> | null>(null);
+    // The dismiss strip takes initial focus on open (a11y); on mWeb the app's :focus-visible rule paints two blue
+    // lines across the top of the sheet. Hide the ring unless the user tabbed there (keyboard modality).
+    const clearFocusRingSuppression = useRef<(() => void) | null>(null);
     const [fallbackModalID] = useState(() => ComposerFocusManager.getId());
     const coveringModalID = fallbackModalID;
     // On Android the hide callback fires from the reanimated exit-animation snapshot taken when the close began,
@@ -442,7 +447,11 @@ function BaseModal({
                         >
                             {shouldShowBottomDockedDismissButton && (
                                 <PressableWithoutFeedback
-                                    ref={bottomDockedDismissButtonRef}
+                                    ref={(el) => {
+                                        bottomDockedDismissButtonRef.current = el ?? null;
+                                        clearFocusRingSuppression.current?.();
+                                        clearFocusRingSuppression.current = el instanceof HTMLElement && !getHadTabNavigation() ? suppressFocusRingPersistent(el) : null;
+                                    }}
                                     onPress={handleBackdropPress}
                                     role={CONST.ROLE.BUTTON}
                                     accessibilityRole={CONST.ROLE.BUTTON}
