@@ -1,6 +1,5 @@
 import {getCombinedCardFeedsFromAllFeeds, getWorkspaceCardFeedsStatus} from '@libs/CardFeedUtils';
 
-import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
 import type {CardFeeds, CardFeedsStatusByDomainID, CombinedCardFeed, CombinedCardFeeds, CompanyCardFeedWithDomainID} from '@src/types/onyx';
 
@@ -15,7 +14,7 @@ import useWorkspaceAccountID from './useWorkspaceAccountID';
  *
  * This hook:
  * - Gets all available feeds (ONYXKEYS.COLLECTION.SHARED_NVP_PRIVATE_DOMAIN_MEMBER) from Onyx.
- * - Extracts and compiles card feeds data including only feeds where the `preferredPolicy` matches the `policyID`.
+ * - Extracts and compiles card feeds data including only feeds explicitly linked to the policy via `linkedPolicyIDs`.
  *
  * @param policyID - The workspace policyID to filter and construct card feeds for.
  * @returns -
@@ -32,39 +31,18 @@ const useCardFeeds = (policyID: string | undefined): [CombinedCardFeeds | undefi
     const feedKeysWithCards = useFeedKeysWithAssignedCards();
     const defaultFeed = allFeeds?.[`${ONYXKEYS.COLLECTION.SHARED_NVP_PRIVATE_DOMAIN_MEMBER}${workspaceAccountID}`];
 
-    // When workspaceAccountID is 0, find the domain ID by looking for a feed linked to this policy.
-    // This handles domain-based card accounts where no workspace account exists yet.
-    let effectiveWorkspaceAccountID = workspaceAccountID;
-    if (workspaceAccountID === CONST.DEFAULT_NUMBER_ID && policyID && allFeeds) {
-        const linkedDomainEntry = Object.entries(allFeeds).find(([onyxKey, feeds]) => {
-            const domainID = Number(onyxKey.split('_').at(-1));
-            if (!domainID) {
-                return false;
-            }
-            const companyCards = feeds?.settings?.companyCards;
-            if (!companyCards) {
-                return false;
-            }
-            return Object.values(companyCards).some((feedSettings) => feedSettings?.preferredPolicy === policyID || (feedSettings?.linkedPolicyIDs ?? []).includes(policyID));
-        });
-        if (linkedDomainEntry) {
-            effectiveWorkspaceAccountID = Number(linkedDomainEntry[0].split('_').at(-1));
-        }
-    }
-
     let workspaceFeeds: CombinedCardFeeds | undefined;
     if (policyID && allFeeds) {
         // `policyID` is stable for this hook invocation, so uppercase it once instead of per feed evaluation.
         const upperPolicyID = policyID.toUpperCase();
         const shouldIncludeFeedPredicate = (combinedCardFeed: CombinedCardFeed) => {
-            const validLinkedPolicyIDs = combinedCardFeed?.linkedPolicyIDs?.filter(Boolean);
-            if (validLinkedPolicyIDs?.length) {
-                // Linked policy IDs can differ in casing, so compare case-insensitively. This keeps the "available"
-                // list aligned with the case-insensitive "From other workspaces" check in useOtherFeedsForFeedSelector,
-                // so a case-mismatched linked feed isn't dropped from both lists and lost.
-                return validLinkedPolicyIDs.some((linkedPolicyID) => linkedPolicyID.toUpperCase() === upperPolicyID);
-            }
-            return combinedCardFeed.preferredPolicy ? combinedCardFeed.preferredPolicy === policyID : combinedCardFeed.domainID === effectiveWorkspaceAccountID;
+            // A domain-level company card feed is available on this workspace only when it is explicitly linked to
+            // the policy via `linkedPolicyIDs`. Unlinked feeds must not be treated as workspace feeds just because
+            // they share a domain; they stay discoverable through the "From other workspaces" selector instead.
+            // Linked policy IDs can differ in casing, so compare case-insensitively. This keeps the "available"
+            // list aligned with the case-insensitive "From other workspaces" check in useOtherFeedsForFeedSelector,
+            // so a case-mismatched linked feed isn't dropped from both lists and lost.
+            return (combinedCardFeed?.linkedPolicyIDs?.filter(Boolean) ?? []).some((linkedPolicyID) => linkedPolicyID.toUpperCase() === upperPolicyID);
         };
         workspaceFeeds = getCombinedCardFeedsFromAllFeeds(allFeeds, shouldIncludeFeedPredicate, feedKeysWithCards);
     }

@@ -222,6 +222,34 @@ describe('useOtherFeedsForFeedSelector', () => {
         expect(React.isValidElement(result.current.at(0)?.leftElement)).toBe(true);
     });
 
+    it('should include an unlinked sibling feed on the same domain as a feed linked to the current policy', () => {
+        // Given a feed linked to the current policy and an unlinked sibling feed sharing its domain (fundID)
+        mockVisibleFeeds([
+            {
+                id: '999_oauth.chase.com',
+                feed: 'oauth.chase.com',
+                fundID: '999',
+                name: 'Chase feed',
+                linkedPolicyIDs: [currentPolicyID],
+                country: 'US',
+            },
+            {
+                id: `999_${CONST.COMPANY_CARD.FEED_BANK_NAME.AMEX_FILE_DOWNLOAD}`,
+                feed: CONST.COMPANY_CARD.FEED_BANK_NAME.AMEX_FILE_DOWNLOAD,
+                fundID: '999',
+                name: 'Amex feed',
+                linkedPolicyIDs: [],
+                country: 'US',
+            },
+        ]);
+
+        const {result} = renderHook(() => useOtherFeedsForFeedSelector(currentPolicyID));
+
+        // The linked feed is excluded, but the unlinked sibling remains discoverable
+        expect(result.current).toHaveLength(1);
+        expect(result.current.at(0)?.feed).toBe(CONST.COMPANY_CARD.FEED_BANK_NAME.AMEX_FILE_DOWNLOAD);
+    });
+
     it('should leave selectionValue undefined when the feed has no valid fundID', () => {
         // Given a feed whose fundID cannot be parsed, so there is no `${feed}${separator}${fundID}` key it could match in the available list
         mockVisibleFeeds([

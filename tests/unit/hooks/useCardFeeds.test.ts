@@ -29,16 +29,16 @@ describe('useCardFeeds', () => {
         await waitForBatchedUpdates();
     });
 
-    describe('effectiveWorkspaceAccountID fallback for domain-based card accounts', () => {
-        it('returns feeds from the linked domain when workspaceAccountID is 0 and a feed has preferredPolicy matching the policy', async () => {
+    describe('domain-based card accounts', () => {
+        it('returns the feed linked via linkedPolicyIDs and excludes the unlinked sibling feed on the same domain', async () => {
             await Onyx.merge(`${ONYXKEYS.COLLECTION.POLICY}${policyID}`, {policyAccountID: 0});
             await Onyx.merge(`${ONYXKEYS.COLLECTION.SHARED_NVP_PRIVATE_DOMAIN_MEMBER}${domainID}`, {
                 settings: {
                     companyCards: {
-                        // Old-style feed linking the domain to this policy — no cards, will be filtered by the gray zone rule
+                        // Old-style feed with no linkedPolicyIDs — must not be treated as a workspace feed just because it shares the domain
                         [oldStyleFeed]: {preferredPolicy: policyID, liabilityType: 'corporate'},
-                        // Active OAuth feed with no preferredPolicy — should appear because domainID matches effectiveWorkspaceAccountID
-                        [oauthFeed]: {preferredPolicy: '', liabilityType: 'corporate'},
+                        // Feed explicitly linked to this policy via linkedPolicyIDs — should appear
+                        [oauthFeed]: {preferredPolicy: '', liabilityType: 'corporate', linkedPolicyIDs: [policyID]},
                     },
                     oAuthAccountDetails: {
                         [oauthFeed]: {credentials: 'xxxx', expiration: 9999999999, accountList: ['Card 1']},
@@ -47,6 +47,11 @@ describe('useCardFeeds', () => {
             });
             await Onyx.merge(`${ONYXKEYS.COLLECTION.WORKSPACE_CARDS_LIST}${domainID}_${oauthFeed}`, {
                 '123': {cardID: 123, cardName: 'Card 1'},
+            });
+            // Give the unlinked sibling feed an assigned card so it survives the stale-feed filter,
+            // making the "not available" assertion distinguishing rather than vacuous.
+            await Onyx.merge(`${ONYXKEYS.COLLECTION.WORKSPACE_CARDS_LIST}${domainID}_${oldStyleFeed}`, {
+                '456': {cardID: 456, cardName: 'Card 2'},
             });
             await waitForBatchedUpdates();
 
@@ -57,6 +62,7 @@ describe('useCardFeeds', () => {
                 const [workspaceFeeds] = result.current;
                 const feedKeys = Object.keys(workspaceFeeds ?? {});
                 expect(feedKeys.some((key) => key.includes(oauthFeed))).toBe(true);
+                expect(feedKeys.some((key) => key.includes(oldStyleFeed))).toBe(false);
                 expect(Object.values(workspaceFeeds ?? {}).every((feed) => feed.domainID === domainID)).toBe(true);
             });
         });
@@ -87,7 +93,7 @@ describe('useCardFeeds', () => {
             });
         });
 
-        it('does not use the fallback when workspaceAccountID is non-zero', async () => {
+        it('excludes unlinked feeds when workspaceAccountID is non-zero', async () => {
             const policyAccountID = 99999999;
             await Onyx.merge(`${ONYXKEYS.COLLECTION.POLICY}${policyID}`, {policyAccountID});
             await Onyx.merge(`${ONYXKEYS.COLLECTION.SHARED_NVP_PRIVATE_DOMAIN_MEMBER}${domainID}`, {
@@ -137,24 +143,30 @@ describe('useCardFeeds', () => {
             await waitForBatchedUpdates();
         };
 
-        it('includes domain feeds when linkedPolicyIDs contains only an empty string and preferredPolicy matches', async () => {
+        it('excludes domain feeds when linkedPolicyIDs contains only an empty string even if preferredPolicy matches', async () => {
             await setupDomainFeed({preferredPolicy: policyID, linkedPolicyIDs: ['']});
 
             const {result} = renderHook(() => useCardFeeds(policyID));
             await waitForBatchedUpdates();
 
+            // Wait for the hook to finish loading before asserting absence, so the negative
+            // assertion can't pass vacuously while Onyx is still hydrating.
+            await waitFor(() => expect(result.current[1].status).toBe('loaded'));
             // The combined feed key contains '.', so wrap it in an array to disable
             // jest's nested-path interpretation in toHaveProperty.
-            await waitFor(() => expect(result.current[0]).toHaveProperty([combinedFeedKey]));
+            expect(result.current[0]).not.toHaveProperty([combinedFeedKey]);
         });
 
-        it('includes domain feeds when linkedPolicyIDs is an empty array and preferredPolicy matches', async () => {
+        it('excludes domain feeds when linkedPolicyIDs is an empty array even if preferredPolicy matches', async () => {
             await setupDomainFeed({preferredPolicy: policyID, linkedPolicyIDs: []});
 
             const {result} = renderHook(() => useCardFeeds(policyID));
             await waitForBatchedUpdates();
 
-            await waitFor(() => expect(result.current[0]).toHaveProperty([combinedFeedKey]));
+            // Wait for the hook to finish loading before asserting absence, so the negative
+            // assertion can't pass vacuously while Onyx is still hydrating.
+            await waitFor(() => expect(result.current[1].status).toBe('loaded'));
+            expect(result.current[0]).not.toHaveProperty([combinedFeedKey]);
         });
 
         it('excludes feeds when linkedPolicyIDs explicitly lists other policies and preferredPolicy does not match', async () => {
