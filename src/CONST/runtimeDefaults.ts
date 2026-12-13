@@ -92,6 +92,8 @@ const CONST_RUNTIME_DEFAULTS: ConstRuntime = {
         'SAMLSignIn',
         'TransitionBetweenApps',
         'ValidateLogin',
+        'TestToolsModal_Root',
+        'TestToolsModal_Server',
         'Dynamic_MigratedUserWelcomeModal_Root',
         'Dynamic_SubmitPlanWelcomeModal_Root',
         'Money_Request_Step_Scan',

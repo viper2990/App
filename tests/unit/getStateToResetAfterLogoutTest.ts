@@ -1,5 +1,6 @@
 import getStateToResetAfterLogout from '@libs/Navigation/helpers/getStateToResetAfterLogout';
 
+import CONST from '@src/CONST';
 import NAVIGATORS from '@src/NAVIGATORS';
 import SCREENS from '@src/SCREENS';
 
@@ -91,5 +92,18 @@ describe('getStateToResetAfterLogout', () => {
         expect(result?.routes[0].name).toBe(NAVIGATORS.TAB_NAVIGATOR);
         expect(result?.routes[0].params).toBeUndefined();
         expect(result?.routes[0].state).toBeUndefined();
+    });
+
+    it('resets to TAB_NAVIGATOR when the Test Tools modal is the top route, so the sign-on page mounts after logout instead of stranding the user on the modal', () => {
+        // Repro shape: logged-in root stack with the Test Tools modal pushed on top. Keeping the modal as the top
+        // route leaves it as the only screen on a blank background, so SignInPage never mounts and SAML never starts.
+        const result = getStateToResetAfterLogout(buildRootState([{name: NAVIGATORS.TAB_NAVIGATOR}, {name: NAVIGATORS.TEST_TOOLS_MODAL_NAVIGATOR}]));
+
+        expect(result).toEqual({index: 0, routes: [{name: NAVIGATORS.TAB_NAVIGATOR}]});
+    });
+
+    it('excludes the Test Tools modal screens from the saved last-visited path so the post-SAML return lands on the pre-invalidate route, not /test-tools', () => {
+        expect(CONST.EXCLUDE_FROM_LAST_VISITED_PATH).toContain(SCREENS.TEST_TOOLS_MODAL.ROOT);
+        expect(CONST.EXCLUDE_FROM_LAST_VISITED_PATH).toContain(SCREENS.TEST_TOOLS_MODAL.SERVER);
     });
 });
